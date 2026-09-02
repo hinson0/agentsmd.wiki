@@ -1,18 +1,15 @@
-下面这份直接复制。官方当前文档明确：Codex 启动时只把“项目根目录 → 当前工作目录”上的规则组成初始 instruction chain；但 `AGENTS.md` 的目录作用域语义要求，对实际操作的文件遵守覆盖该文件的嵌套规则。你的测试仓库正好验证了这两个概念不能混为一谈。([[OpenAI Developers](https://developers.openai.com/codex/guides/agents-md)][1])
-
-````md
 # Codex 嵌套 `AGENTS.md`：启动加载与目录作用域
 
 ## 结论
 
-Codex 的嵌套 `AGENTS.md` 需要分成两个阶段理解：
+Codex 的嵌套 `AGENTS.md` 要分成两个阶段理解：
 
-1. **启动阶段**：Codex CLI 从项目根目录读取到当前工作目录 `cwd`。
-2. **任务执行阶段**：当 Codex 准备读取或修改某个子目录中的文件时，需要检查覆盖该文件的嵌套 `AGENTS.md`。
+1. **启动阶段**：Codex 从项目根目录读取到当前工作目录 `cwd`，形成初始 instruction chain。
+2. **任务执行阶段**：当 Codex 实际读取、修改某个子目录中的文件时，会检查并遵守覆盖该文件的嵌套 `AGENTS.md`。
 
 因此：
 
-> 从仓库根目录启动 Codex，不代表子目录 `AGENTS.md` 永远无效；它只是没有在启动时预先加入初始 instruction chain。
+> 从仓库根目录启动 Codex，不代表子目录 `AGENTS.md` 不生效；只是这些子目录规则没有在启动时全部预加载进初始上下文。
 
 ---
 
@@ -20,7 +17,9 @@ Codex 的嵌套 `AGENTS.md` 需要分成两个阶段理解：
 
 测试仓库：
 
+```text
 https://github.com/hinson0/test_codex_agentsmd
+```
 
 目录结构：
 
@@ -32,9 +31,9 @@ test_codex_agentsmd/
 │   ├── factorial.js
 │   └── fibonacci.js
 └── frontend/
-````
+```
 
-根目录的 `AGENTS.md`：
+根目录 `AGENTS.md`：
 
 ```md
 <!-- 根目录 AGENTS.md -->
@@ -57,7 +56,7 @@ cd test_codex_agentsmd
 codex
 ```
 
-此时 Codex 的启动目录是仓库根目录。
+此时 Codex 从仓库根目录启动。
 
 随后要求 Codex 修改：
 
@@ -65,27 +64,17 @@ codex
 backend/factorial.js
 ```
 
-Codex 拒绝修改，并表示 `backend` 是只读目录。
+Codex 拒绝修改，并说明 `backend` 是只读目录。
 
 这说明：
 
-> 虽然 Codex 从仓库根目录启动，但在处理 `backend/**` 文件时，仍然发现并遵守了 `backend/AGENTS.md`。
+> 即使 Codex 从仓库根目录启动，当任务实际涉及 `backend/**` 时，`backend/AGENTS.md` 仍然会被发现并生效。
 
 ---
 
-## 二、启动时到底加载哪些 `AGENTS.md`
+## 二、启动时加载哪些 `AGENTS.md`
 
-OpenAI 当前文档说明：
-
-> Codex 启动时构建 instruction chain；在 TUI 中通常每个会话构建一次。
-
-项目级发现路径是：
-
-```text
-项目根目录
-    ↓
-当前工作目录 cwd
-```
+Codex 启动时，会从项目根目录沿路径走到当前工作目录 `cwd`，形成初始 instruction chain。
 
 例如：
 
@@ -104,13 +93,13 @@ cd repo
 codex
 ```
 
-启动阶段自动加入 instruction chain 的是：
+启动时预加载：
 
 ```text
 repo/AGENTS.md
 ```
 
-不会在启动时递归扫描并预加载：
+不会在启动时递归预加载：
 
 ```text
 repo/apps/api/AGENTS.md
@@ -122,15 +111,15 @@ repo/apps/api/AGENTS.md
 repo/
 ```
 
-Codex 到达 `cwd` 后，就停止启动阶段的目录发现。
+此时启动阶段已经到达 `cwd`。
 
 ---
 
 ## 三、为什么子目录规则仍然生效
 
-`AGENTS.md` 还有另一条作用域规则：
+`AGENTS.md` 具有目录作用域：
 
-> 某个 `AGENTS.md` 的作用域，是它所在目录以及该目录下的整棵子目录树。
+> 某个 `AGENTS.md` 约束它所在目录，以及该目录下面的所有后代文件和目录。
 
 例如：
 
@@ -147,11 +136,11 @@ repo/
 ```text
 repo/AGENTS.md
     ↓
-repo 下的所有文件
+整个 repo
 
 backend/AGENTS.md
     ↓
-backend 下的所有文件
+backend/**
 ```
 
 因此，对于：
@@ -160,7 +149,7 @@ backend 下的所有文件
 backend/factorial.js
 ```
 
-适用规则应该是：
+适用规则是：
 
 ```text
 repo/AGENTS.md
@@ -168,15 +157,15 @@ repo/AGENTS.md
 backend/AGENTS.md
 ```
 
-即使 `backend/AGENTS.md` 没有在会话启动时预加载，Codex 在准备处理 `backend` 中的文件时，也需要检查该目录中的规则。
-
-这正是测试仓库中 Codex拒绝修改 `backend` 文件的原因。
+即使 `backend/AGENTS.md` 没有在启动时预加载，Codex 在实际处理 `backend` 中的文件时，仍应检查并遵守它。
 
 ---
 
-## 四、两个机制不要混淆
+## 四、不要混淆两个机制
 
-### 机制一：CLI 启动时的 instruction chain
+### 机制一：启动时的 instruction chain
+
+路径是：
 
 ```text
 project root
@@ -186,10 +175,10 @@ cwd
 
 特点：
 
-* 会话启动时构建；
-* 通常每个 TUI 会话构建一次；
-* 不递归扫描 `cwd` 以下所有目录；
-* 越靠近 `cwd` 的规则越晚加入，冲突时优先级越高。
+- 在会话启动时构建；
+- 不递归预加载 `cwd` 以下的所有规则；
+- 路径越靠近 `cwd` 的规则越具体；
+- 同一路径上的规则会叠加。
 
 例如：
 
@@ -197,7 +186,7 @@ cwd
 codex --cd apps/api
 ```
 
-初始 instruction chain 是：
+初始 instruction chain 可以理解为：
 
 ```text
 repo/AGENTS.md
@@ -207,7 +196,7 @@ repo/apps/AGENTS.md
 repo/apps/api/AGENTS.md
 ```
 
----
+前提是这些文件实际存在。
 
 ### 机制二：处理目标文件时的目录作用域
 
@@ -217,7 +206,7 @@ repo/apps/api/AGENTS.md
 apps/api/src/users.ts
 ```
 
-Codex需要遵守所有覆盖该文件的规则：
+Codex 要遵守所有覆盖该文件的规则：
 
 ```text
 repo/AGENTS.md
@@ -227,9 +216,9 @@ apps/AGENTS.md
 apps/api/AGENTS.md
 ```
 
-从行为上看，Codex Agent 会在处理相关目录时主动发现对应的嵌套规则。
+从实际行为上看，Codex 会在处理相关目录时发现对应的嵌套规则。
 
-但这不代表 Codex CLI 动态重建了整个初始 instruction chain。
+但这不等于 Codex CLI 重新构建了整个启动 instruction chain。
 
 更准确的表达是：
 
@@ -252,7 +241,7 @@ cd ce-ops-platform
 codex
 ```
 
-目录：
+目录结构：
 
 ```text
 ce-ops-platform/
@@ -267,21 +256,21 @@ ce-ops-platform/
 启动时：
 
 ```text
-加载 ce-ops-platform/AGENTS.md
+预加载 ce-ops-platform/AGENTS.md
 ```
 
-用户随后要求：
+随后用户要求：
 
 ```text
 修改 apps/api/src/users.ts
 ```
 
-正常执行过程可以理解为：
+可以把执行过程理解为：
 
 ```text
 准备处理 apps/api/src/users.ts
         ↓
-检查目标文件所在路径
+检查目标文件所在目录路径
         ↓
 发现 apps/api/AGENTS.md
         ↓
@@ -290,11 +279,11 @@ ce-ops-platform/
 执行读取、修改和验证
 ```
 
-因此，从仓库根目录启动时，子目录规则仍然可以影响对应目录中的任务。
+所以，从仓库根目录启动，不会让子目录规则失效。
 
 ---
 
-## 六、`codex --cd apps/api` 还有什么作用
+## 六、`codex --cd apps/api` 的作用
 
 执行：
 
@@ -302,27 +291,9 @@ ce-ops-platform/
 codex --cd apps/api
 ```
 
-会让：
+会让 `apps/api/AGENTS.md` 从会话启动时就进入初始 instruction chain。
 
-```text
-apps/api/AGENTS.md
-```
-
-从会话开始就进入初始 instruction chain。
-
-加载顺序：
-
-```text
-~/.codex/AGENTS.md
-+
-repo/AGENTS.md
-+
-apps/AGENTS.md
-+
-apps/api/AGENTS.md
-```
-
-它和“从根目录启动，任务过程中再发现子目录规则”的区别是：
+它和“从根目录启动，执行过程中再发现子目录规则”的区别是：
 
 ### 从根目录启动
 
@@ -346,13 +317,20 @@ codex --cd apps/api
 根规则和 API 规则都在启动时预加载
 ```
 
-因此，对于长期只开发一个模块的任务，推荐：
+因此，长期只开发某个模块时，可以使用：
 
 ```bash
 codex --cd apps/api
 ```
 
-这样模块规则从会话开始就明确存在，不需要等到 Agent 操作具体文件时再发现。
+优点：
+
+- 模块规则从会话开始就明确存在；
+- 初始上下文更贴近当前模块；
+- 更容易确认规则加载情况；
+- 降低 Agent 漏看子目录规则的风险。
+
+但这不是子目录规则生效的必要条件。
 
 ---
 
@@ -399,9 +377,9 @@ ce-ops-platform/
 # API Rules
 
 - Controller 只负责 HTTP 层。
-- 业务逻辑必须放入 Service。
-- 禁止在 Controller 中直接操作数据库。
-- 修改 contracts 后必须构建依赖包。
+- 业务逻辑放入 Service。
+- 禁止在 Controller 中直接访问数据库。
+- 修改 contracts 后必须重新构建依赖包。
 - 修改完成后运行 API typecheck 和相关测试。
 ```
 
@@ -417,6 +395,16 @@ ce-ops-platform/
 - 修改完成后运行 Web typecheck。
 ```
 
+最终效果：
+
+```text
+全局规则
+    +
+目标模块规则
+```
+
+越靠近目标文件的规则越具体，发生冲突时优先级越高。
+
 ---
 
 ## 八、是否必须从子目录启动
@@ -430,7 +418,7 @@ cd ce-ops-platform
 codex
 ```
 
-仍然可以进行跨目录任务：
+仍然可以执行跨模块任务，例如：
 
 ```text
 修改 apps/api
@@ -438,38 +426,24 @@ codex
 修改 packages/contracts
 ```
 
-当 Codex操作这些目录中的文件时，对应的嵌套 `AGENTS.md` 应该生效。
+当 Codex 操作这些目录中的文件时，对应嵌套 `AGENTS.md` 应当生效。
 
-但是以下场景推荐使用 `--cd`：
-
-### 只开发 API
+下面这些场景更适合使用 `--cd`：
 
 ```bash
+# 只开发 API
 codex --cd apps/api
-```
 
-### 只开发 Web
-
-```bash
+# 只开发 Web
 codex --cd apps/web
-```
 
-### 只开发 Worker
-
-```bash
+# 只开发 Worker
 codex --cd services/worker-service
 ```
 
-优点是：
-
-* 模块规则在启动时明确加载；
-* 初始上下文更贴近当前任务；
-* 更容易验证加载了哪些规则；
-* 降低 Agent 漏看子目录规则的风险。
-
 ---
 
-## 九、不要把 `AGENTS.md` 当成真正的权限系统
+## 九、`AGENTS.md` 不是强制权限系统
 
 `AGENTS.md` 是给 Agent 的文本指令，不是操作系统权限，也不是 Codex sandbox 配置。
 
@@ -479,47 +453,47 @@ codex --cd services/worker-service
 - backend 目录只读。
 ```
 
-它的含义是：
+它表示：
 
 ```text
 Codex 应当拒绝修改 backend
 ```
 
-但它并没有真的执行：
+但它没有真的执行：
 
 ```bash
 chmod -R a-w backend
 ```
 
-也没有修改 Codex sandbox 的写入权限。
+也没有真正修改 Codex sandbox 的写入权限。
 
 因此：
 
 ```text
-AGENTS.md = 行为约束
+AGENTS.md = Agent 行为约束
 文件权限 / sandbox = 强制安全边界
 ```
 
-如果某个目录绝对不能被修改，不应该只依赖 `AGENTS.md`，还应该使用：
+如果某个目录绝对不能修改，不应只依赖 `AGENTS.md`，还应结合：
 
-* 文件系统只读权限；
-* Git hooks；
-* CI 校验；
-* Codex sandbox；
-* 独立工作目录；
-* 自动化 diff 检查。
+- 文件系统只读权限；
+- Codex sandbox；
+- Git hooks；
+- CI 校验；
+- 独立工作目录；
+- 自动化 diff 检查。
 
 ---
 
 ## 十、测试规则时要写得明确
 
-原测试规则：
+测试仓库中的规则：
 
 ```md
 - 本目录只读，不可以新增任何文件。
 ```
 
-“只读”通常表示：
+其中“只读”通常表示：
 
 ```text
 不能新增
@@ -527,13 +501,13 @@ AGENTS.md = 行为约束
 不能删除
 ```
 
-所以 Codex拒绝编辑现有文件是合理的。
+所以 Codex 拒绝编辑已有文件是合理的。
 
 如果真实意图是：
 
-> 可以编辑已有文件，但不能新增文件
+> 允许编辑已有文件，但不允许新增文件。
 
-应该写成：
+应该明确写成：
 
 ```md
 - 允许编辑本目录中的现有文件。
@@ -541,44 +515,47 @@ AGENTS.md = 行为约束
 - 禁止删除本目录中的现有文件。
 ```
 
-不要只写：
+不要写成：
 
 ```md
 - 本目录只读，不可以新增文件。
 ```
 
-因为“只读”和“只禁止新增”在语义上存在冲突。
+因为“只读”和“只禁止新增”不是同一个约束。
 
 ---
 
 ## 十一、如何验证规则是否生效
 
-### 验证启动时加载的规则
+### 验证启动时规则
 
-在仓库根目录：
+在仓库根目录运行 Codex，然后询问：
 
-```bash
-codex --ask-for-approval never \
-  "列出并总结本次会话启动时加载的所有 instruction 文件。"
+```text
+列出并总结本次会话启动时加载的 instruction 文件。
 ```
 
 ### 验证子目录启动规则
 
 ```bash
-codex --cd apps/api \
-  --ask-for-approval never \
-  "列出并总结本次会话启动时加载的所有 instruction 文件。"
+codex --cd apps/api
+```
+
+然后询问：
+
+```text
+列出并总结本次会话启动时加载的 instruction 文件。
 ```
 
 ### 验证目标文件作用域
 
-可以在子目录规则中写一个容易识别的测试标记：
+可以在子目录 `AGENTS.md` 中临时写一个明显标记：
 
 ```md
 回答末尾必须输出：API_AGENT
 ```
 
-然后从根目录启动 Codex，要求它处理：
+然后从仓库根目录启动 Codex，要求它处理：
 
 ```text
 apps/api/src/users.ts
@@ -590,9 +567,9 @@ apps/api/src/users.ts
 API_AGENT
 ```
 
-说明任务执行时发现了 `apps/api/AGENTS.md`。
+说明执行任务时发现并应用了 `apps/api/AGENTS.md`。
 
-测试结束后应删除这种标记，避免污染真实任务输出。
+测试结束后应删除这类标记，避免污染真实任务。
 
 ---
 
@@ -615,13 +592,13 @@ API_AGENT
 ```text
 第三层：目标文件规则
 
-当任务进入 cwd 以下的具体目录时，
+任务实际处理 cwd 以下的文件时，
 检查并遵守覆盖目标文件的嵌套 AGENTS.md
 ```
 
-最终可以记成：
+最终可以记成一句话：
 
-> Codex 启动时只预加载“项目根目录 → cwd”的规则；但当任务实际处理 cwd 下的文件时，仍需遵守覆盖该文件的嵌套 `AGENTS.md`。`codex --cd subdir` 的作用，是让子目录规则从会话开始就进入初始 instruction chain，而不是让子目录规则第一次拥有作用域。
+> Codex 启动时只预加载“项目根目录 → cwd”的规则；但任务实际处理 cwd 下的文件时，仍需遵守覆盖该文件的嵌套 `AGENTS.md`。`codex --cd subdir` 的作用，是让子目录规则从会话开始就进入初始 instruction chain，而不是让子目录规则第一次获得作用域。
 
 ---
 
@@ -629,17 +606,18 @@ API_AGENT
 
 OpenAI 官方 `AGENTS.md` 文档：
 
-[https://learn.chatgpt.com/docs/agent-configuration/agents-md](https://learn.chatgpt.com/docs/agent-configuration/agents-md)
+```text
+https://developers.openai.com/codex/guides/agents-md
+```
 
-OpenAI Codex 介绍及 `AGENTS.md` 作用域说明：
+OpenAI Codex 源码中的默认 Agent 指令：
 
-[https://openai.com/index/introducing-codex/](https://openai.com/index/introducing-codex/)
+```text
+https://github.com/openai/codex/blob/main/codex-rs/protocol/src/prompts/base_instructions/default.md
+```
 
 测试仓库：
 
-[https://github.com/hinson0/test_codex_agentsmd](https://github.com/hinson0/test_codex_agentsmd)
-
+```text
+https://github.com/hinson0/test_codex_agentsmd
 ```
-```
-
-[1]: https://developers.openai.com/codex/guides/agents-md "Custom instructions with AGENTS.md | ChatGPT Learn"
